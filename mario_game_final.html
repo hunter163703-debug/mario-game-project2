@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <title>瑪利歐的構音怪物大挑戰</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/p5.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.6.0/addons/p5.sound.min.js"></script>
+  <style>
+    body {
+      background-color: #222;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      font-family: "Microsoft JhengHei", sans-serif;
+      overflow: hidden;
+    }
+    .p5_element {
+        position: absolute; 
+    }
+  </style>
+</head>
+<body>
+
+<script>
+// --- 關鍵修正：音檔路徑改為純英文/數字 (請確認您的 mp3 檔案已更名) ---
+let soundFiles = [
+  'q1.mp3', 
+  'q2.mp3', 
+  'q3.mp3', 
+  'q4.mp3', 
+  'q5.mp3'
+];
+
+let sounds = [];
+
+// 遊戲狀態變數
+let gameState = "START"; 
+let currentQIndex = 0;
+let bombs = 10;
+let attempts = 0; 
+let feedbackType = ""; 
+
+// DOM 元素變數
+let inputField;
+let submitBtn;
+let playSoundBtn;
+let nextBtn;
+let restartBtn;
+
+// 題目資料
+const questions = [
+  {
+    title: "第 1 題：神祕語音",
+    desc: "瑪莉歐聽到了一段神祕的語音。\n請你仔細聽聽，它是什麼詞？",
+    ans: "他看了時鐘就上床睡覺",
+    placeholder: "答  案  區：請輸入 10 個字",
+    ansLength: 10,
+    bg: "#5c94fc" // World 1-1 Sky Blue
+  },
+  {
+    title: "第 2 題：蘑菇村問答",
+    desc: "來到問答蘑菇村，蘑菇人請你聽一段語音！",
+    ans: "狗不用筷子吃飯",
+    placeholder: "答  案  區：請輸入 7 個字",
+    ansLength: 7,
+    bg: "#f8d878" // Desert
+  },
+  {
+    title: "第 3 題：水管裡的聲音",
+    desc: "路易吉偷偷錄了一段聲音藏在水管裡，\n到底是什麼呢？",
+    ans: "豆腐和雞肉都是黃色的",
+    placeholder: "答  案  區：請輸入 10 個字",
+    ansLength: 10,
+    bg: "#000000" // Underground
+  },
+  {
+    title: "第 4 題：火焰關",
+    desc: "前方是火焰關！要過關必須辨識這段語音！",
+    ans: "氣球的繩子鬆了",
+    placeholder: "答  案  區：請輸入 7 個字",
+    ansLength: 7,
+    bg: "#5c0501" // Castle/Lava dark
+  },
+  {
+    title: "第 5 題：最終城堡",
+    desc: "最終城堡！庫巴放出了一段最棘手的語音。\n你能聽出來嗎？",
+    ans: "他們去看醫生",
+    placeholder: "答  案  區：請輸入 6 個字",
+    ansLength: 6,
+    bg: "#4d4d4d" // Castle Grey
+  }
+];
+
+function preload() {
+  // 載入音效
+  for (let i = 0; i < soundFiles.length; i++) {
+    sounds[i] = loadSound(soundFiles[i]);
+  }
+}
+
+function setup() {
+  // 創建畫布，並將其置於 body 中央
+  let cnv = createCanvas(800, 600);
+  cnv.style('display', 'block');
+  cnv.style('margin', 'auto');
+  cnv.position((windowWidth - width) / 2, (windowHeight - height) / 2);
+
+  textAlign(CENTER, CENTER);
+  
+  // 建立介面元件 (使用 p5.js DOM)
+  // 因為 DOM 元素是絕對定位，需要重新計算位置，讓它們位於畫布中央
+  let canvasX = (windowWidth - width) / 2;
+  let canvasY = (windowHeight - height) / 2;
+
+
+  inputField = createInput("");
+  inputField.style('font-size', '24px'); 
+  inputField.style('padding', '15px'); 
+  inputField.style('width', '400px'); 
+  inputField.style('height', '50px'); 
+  inputField.style('text-align', 'center');
+  inputField.style('border-radius', '15px'); 
+  inputField.style('border', '4px solid #F7D42C'); 
+  inputField.style('background-color', '#FFFACD'); 
+  inputField.position(canvasX + width/2 - 200, canvasY + 420); 
+  
+  playSoundBtn = createButton("🎧 播放音檔");
+  styleButton(playSoundBtn, '#4CAF50'); // 綠色
+  playSoundBtn.position(canvasX + width/2 - 100, canvasY + 320); 
+  playSoundBtn.mousePressed(playCurrentSound);
+
+  submitBtn = createButton("確定答案");
+  styleButton(submitBtn, '#E52521'); // 紅色
+  submitBtn.position(canvasX + width/2 - 80, canvasY + 500); 
+  submitBtn.mousePressed(checkAnswer);
+  
+  nextBtn = createButton("下一題 ➜");
+  styleButton(nextBtn, '#5c94fc'); // 藍色
+  nextBtn.position(canvasX + width/2 - 80, canvasY + 500); 
+  nextBtn.mousePressed(nextQuestion);
+
+  restartBtn = createButton("RESTART 重玩");
+  styleButton(restartBtn, '#5c94fc'); // 藍色
+  restartBtn.position(canvasX + width/2 - 80, canvasY + 500); 
+  restartBtn.mousePressed(resetGame);
+
+  hideAllUI();
+}
+
+// 視窗大小改變時重新計算 DOM 位置，確保它們仍在畫布上
+function windowResized() {
+  let canvasX = (windowWidth - width) / 2;
+  let canvasY = (windowHeight - height) / 2;
+  select('canvas').position(canvasX, canvasY); // p5 畫布重新定位
+  
+  // 重新定位所有 DOM 元素
+  inputField.position(canvasX + width/2 - 200, canvasY + 420);
+  playSoundBtn.position(canvasX + width/2 - 100, canvasY + 320);
+  submitBtn.position(canvasX + width/2 - 80, canvasY + 500);
+  nextBtn.position(canvasX + width/2 - 80, canvasY + 500);
+  restartBtn.position(canvasX + width/2 - 80, canvasY + 500);
+}
+
+
+function styleButton(btn, color) {
+  btn.style('font-size', '24px');
+  btn.style('padding', '15px 30px');
+  btn.style('cursor', 'pointer');
+  btn.style('background-color', color);
+  btn.style('color', 'white');
+  btn.style('border', 'none');
+  btn.style('border-radius', '25px'); 
+  btn.style('font-weight', 'bold');
+  btn.style('box-shadow', '5px 5px 0px rgba(0,0,0,0.3)'); 
+  btn.class('p5_element'); 
+  btn.elt.onmouseover = () => btn.style('box-shadow', '3px 3px 0px rgba(0,0,0,0.3)'); 
+  btn.elt.onmouseout = () => btn.style('box-shadow', '5px 5px 0px rgba(0,0,0,0.3)'); 
+  btn.elt.onmousedown = () => btn.style('transform', 'translate(2px, 2px)'); 
+  btn.elt.onmouseup = () => btn.style('transform', 'translate(0px, 0px)'); 
+}
+
+
+function draw() {
+  background(220);
+  
+  if (gameState === "START") {
+    drawStartScreen();
+  } else if (gameState === "PLAY") {
+    drawGameScreen();
+  } else if (gameState === "FEEDBACK") {
+    drawFeedbackScreen();
+  } else if (gameState === "END") {
+    drawEndScreen();
+  }
+}
+
+// --- 畫面繪製函式 ---
+
+function drawStartScreen() {
+  background("#5c94fc"); // Mario Sky Blue
+  drawMarioClouds(); // 繪製雲朵
+
+  fill(255);
+  noStroke();
+  textSize(40);
+  text("《瑪利歐的構音怪物大挑戰》", width/2, 150);
+  
+  textSize(80);
+  text("🍄", width/2, 250);
+  
+  textSize(20);
+  text("嗶波——！歡迎來到《瑪利歐的構音怪物大挑戰》！", width/2, 320);
+  text("庫巴偷偷把公主的「中文發音寶石」搶走，", width/2, 350);
+  text("瑪利歐需要你的構音聽辨超能力才能奪回它！", width/2, 380);
+  text("你共有 10 顆炸彈 🔥 (放心，是防禦用的！)", width/2, 410);
+  text("但每答錯一次，炸彈會 BOOM─! 爆掉一顆。", width/2, 440);
+  text("炸彈爆光就代表挑戰失敗啦！", width/2, 470);
+  text("準備好了嗎？", width/2, 500);
+
+  // 閃爍的 START 按鈕提示
+  if (frameCount % 60 < 30) {
+    fill(255, 255, 0); // 黃色
+    textSize(30);
+    text("👉 按下 START 開始遊戲！", width/2, 540);
+  }
+}
+
+function drawGameScreen() {
+  let q = questions[currentQIndex];
+  background(q.bg);
+  
+  // 依據關卡繪製背景元素
+  switch(currentQIndex) {
+    case 0: 
+      drawMarioClouds();
+      drawMarioGround();
+      break;
+    case 1: 
+      drawMarioBricks();
+      drawMarioGround();
+      break;
+    case 2: 
+      drawMarioUnderground();
+      break;
+    case 3: 
+      drawMarioLava();
+      break;
+    case 4: 
+      drawMarioCastleWall();
+      break;
+  }
+
+  // 頂部資訊列
+  fill(0, 0, 0, 150);
+  rect(0, 0, width, 80); 
+  fill(255);
+  textSize(28); 
+  textAlign(RIGHT, CENTER);
+  text(`關卡: ${currentQIndex + 1} / 5`, width - 30, 40); 
+  
+  drawBombs(bombs); // 繪製炸彈
+
+  // 題目區
+  textAlign(CENTER, CENTER);
+  fill(255);
+  textSize(36);
+  text(q.title, width/2, 120); 
+  
+  textSize(24);
+  textLeading(30);
+  text(q.desc, width/2, 180); 
+
+  // 回答區提示
+  textSize(28);
+  fill("#F7D42C"); // 金色
+  text(q.placeholder, width/2, 390); // 答案區提示
+  
+  // 顯示答案空格
+  let ansSpaces = "";
+  for (let i = 0; i < q.ansLength; i++) {
+    ansSpaces += "＿ "; // 使用全形底線
+  }
+  textSize(20);
+  fill(255, 200);
+  text(ansSpaces, width/2, 460); // 放在輸入框下方，提示字數
+}
+
+function drawFeedbackScreen() {
+  let q = questions[currentQIndex];
+  background(q.bg);
+  fill(0, 0, 0, 200);
+  rect(0, 0, width, height);
+  textAlign(CENTER, CENTER);
+  fill(255);
+  
+  if (feedbackType === "CORRECT") {
+    textSize(80);
+    text("✨", width/2, 150);
+    textSize(40);
+    fill("#FFD700"); 
+    text("太厲害了！瑪利歐跳起來歡呼！", width/2, 250);
+    fill(255);
+    textSize(28);
+    text(`正確答案是：${q.ans}`, width/2, 320);
+  } else if (feedbackType === "WRONG") {
+    textSize(80);
+    text("💥", width/2, 150);
+    textSize(36);
+    fill("#FF4500"); 
+    text("哎呀！炸彈噴火啦！", width/2, 240);
+    fill(255);
+    textSize(28);
+    text(`還剩 ${bombs} 顆炸彈。再聽一次吧！`, width/2, 300);
+    // 關鍵修正：讓播放按鈕顯示
+    playSoundBtn.show();
+  } else if (feedbackType === "GIVEUP") {
+    textSize(80);
+    text("😢", width/2, 150); 
+    textSize(36);
+    fill("#FF4500");
+    text("唉呀唉呀！又爆了一顆！", width/2, 240);
+    fill(255);
+    textSize(28);
+    text(`正確答案其實是：${q.ans}`, width/2, 300);
+    // 讓學生可以再聽一次題目來確認答案
+    playSoundBtn.show();
+    text("別氣餒，往下一題前進吧！", width/2, 360);
+  }
+}
+
+function drawEndScreen() {
+  background("#222"); 
+  textAlign(CENTER, CENTER);
+  fill(255);
+  
+  if (bombs <= 0) {
+    textSize(80);
+    text("💀", width/2, 150);
+    textSize(40);
+    fill("#FF4500");
+    text("挑戰失敗...", width/2, 250);
+    textSize(24);
+    text("炸彈都爆光了，庫巴逃走了。", width/2, 320);
+    text("公主的語音寶石沒能奪回！", width/2, 350);
+  } else {
+    textSize(80);
+    text("🎉", width/2, 150);
+    textSize(40);
+    fill("#FFD700");
+    text("恭喜完成挑戰！", width/2, 240);
+    textSize(28);
+    text(`你總共保住了 ${bombs} 顆炸彈，`, width/2, 300);
+    text("成功幫瑪利歐找回語音寶石！", width/2, 340);
+    
+    textSize(32);
+    fill("#F7D42C"); 
+    if (bombs >= 8) {
+      text("🌟 語音大師！瑪莉歐都想拜你為師！", width/2, 400);
+    } else if (bombs >= 4) {
+      text("⭐ 很棒！再練練你一定能成為超級語音英雄！", width/2, 400);
+    } else {
+      text("🔧 努力可嘉！再挑戰一次吧，瑪利歐會陪你練！", width/2, 400);
+    }
+  }
+}
+
+// 繪製炸彈圖示
+function drawBombs(count) {
+  let startX = 30;
+  let startY = 40;
+  let bombSize = 30;
+  let spacing = 10;
+  for (let i = 0; i < 10; i++) {
+    if (i < count) {
+      // 繪製炸彈圖案 (Emoji)
+      textSize(bombSize);
+      text("💣", startX + i * (bombSize + spacing), startY);
+    } else {
+      // 繪製爆炸圖案 (Emoji)
+      textSize(bombSize);
+      text("💥", startX + i * (bombSize + spacing), startY);
+    }
+  }
+}
+
+
+// --- 瑪利歐風格背景繪製函式 ---
+function drawMarioClouds() {
+  fill(255, 255, 255, 200); 
+  noStroke();
+  ellipse(150, 100, 100, 70);
+  ellipse(200, 120, 80, 50);
+  ellipse(100, 120, 80, 50);
+  ellipse(width - 150, 150, 120, 80);
+  ellipse(width - 200, 170, 90, 60);
+  ellipse(width - 100, 170, 90, 60);
+}
+
+function drawMarioGround() {
+  fill("#9D6700"); 
+  rect(0, height - 50, width, 50);
+  fill("#4CAF50"); 
+  rect(0, height - 70, width, 20);
+}
+
+function drawMarioBricks() {
+  let brickColor = "#A0522D"; 
+  let brickWidth = 80;
+  let brickHeight = 40;
+  for (let y = height - 300; y < height; y += brickHeight) {
+    for (let x = 0; x < width; x += brickWidth) {
+      fill(brickColor);
+      rect(x, y, brickWidth - 2, brickHeight - 2); 
+      if (y / brickHeight % 2 === 0) { 
+        rect(x + brickWidth / 2, y, brickWidth - 2, brickHeight - 2);
+      }
+    }
+  }
+  drawMarioGround();
+}
+
+function drawMarioUnderground() {
+  fill("#8B4513"); 
+  rect(0, height - 100, width, 100);
+  fill("#4CAF50"); 
+  rect(width - 150, height - 200, 100, 150); 
+  ellipse(width - 100, height - 200, 120, 40); 
+  fill(255, 0, 0); 
+  ellipse(100, height - 120, 60, 40);
+  fill(255);
+  ellipse(90, height - 120, 10, 10);
+  ellipse(110, height - 110, 10, 10);
+  fill(255, 200, 150); 
+  rect(90, height - 100, 20, 30);
+}
+
+function drawMarioLava() {
+  fill("#FF4500"); 
+  rect(0, height - 150, width, 150);
+  fill("#FFA500"); 
+  for (let i = 0; i < width; i += 50) {
+    ellipse(i, height - 150 + sin(frameCount * 0.05 + i * 0.1) * 10, 30, 10);
+  }
+  fill("#4D4D4D"); 
+  rect(0, 0, width, height - 150);
+  fill("#696969"); 
+  for (let i = 0; i < width; i += 80) {
+    rect(i, 0, 70, 40);
+    rect(i + 40, 40, 70, 40);
+  }
+}
+
+function drawMarioCastleWall() {
+  fill("#696969"); 
+  rect(0, 0, width, height);
+  fill("#8B8B8B"); 
+  let brickWidth = 100;
+  let brickHeight = 60;
+  for (let y = 0; y < height; y += brickHeight) {
+    for (let x = 0; x < width; x += brickWidth) {
+      rect(x, y, brickWidth - 3, brickHeight - 3);
+      if (y / brickHeight % 2 === 0) { 
+        rect(x + brickWidth / 2, y, brickWidth - 3, brickHeight - 3);
+      }
+    }
+  }
+  fill("#4D4D4D");
+  for (let i = 0; i < width; i += 80) {
+    rect(i, 0, 40, 40);
+  }
+}
+
+
+// --- 邏輯控制 ---
+
+function mousePressed() {
+  if (gameState === "START") {
+    userStartAudio(); 
+    startGame();
+  }
+}
+
+function startGame() {
+  gameState = "PLAY";
+  currentQIndex = 0;
+  bombs = 10;
+  attempts = 0;
+  setupQuestionUI();
+}
+
+function setupQuestionUI() {
+  inputField.value("");
+  inputField.elt.placeholder = questions[currentQIndex].placeholder;
+  inputField.show();
+  submitBtn.show();
+  playSoundBtn.show(); 
+  nextBtn.hide();
+  restartBtn.hide();
+  setTimeout(() => inputField.elt.focus(), 100);
+}
+
+function playCurrentSound() {
+  if (sounds[currentQIndex] && sounds[currentQIndex].isLoaded()) {
+    sounds[currentQIndex].play();
+  } else {
+    // 提示用戶檢查檔案
+    alert("音檔讀取失敗！請確認檔案已命名為 q1.mp3 到 q5.mp3，並與 HTML 檔案在同一個資料夾內。");
+  }
+}
+
+function checkAnswer() {
+  let userAns = inputField.value().trim();
+  let correctAns = questions[currentQIndex].ans;
+  
+  if (userAns === "") return;
+
+  if (userAns === correctAns) {
+    feedbackType = "CORRECT";
+    gameState = "FEEDBACK";
+    playSoundBtn.hide(); 
+    inputField.hide();
+    submitBtn.hide();
+    nextBtn.show();
+  } else {
+    bombs--;
+    
+    if (bombs <= 0) {
+      gameState = "END";
+      hideAllUI();
+      restartBtn.show();
+      return;
+    }
+
+    if (attempts === 0) {
+      attempts++;
+      feedbackType = "WRONG";
+      gameState = "FEEDBACK";
+      
+      inputField.hide();
+      submitBtn.hide();
+      
+      setTimeout(() => {
+        if (gameState === "FEEDBACK") {
+           gameState = "PLAY";
+           inputField.show();
+           submitBtn.show();
+           playSoundBtn.show(); 
+           inputField.value(""); 
+           inputField.elt.focus();
+        }
+      }, 2500);
+      
+    } else {
+      feedbackType = "GIVEUP";
+      gameState = "FEEDBACK";
+      inputField.hide();
+      submitBtn.hide();
+      nextBtn.show();
+    }
+  }
+}
+
+function nextQuestion() {
+  currentQIndex++;
+  if (currentQIndex >= questions.length) {
+    gameState = "END";
+    hideAllUI();
+    restartBtn.show();
+  } else {
+    gameState = "PLAY";
+    attempts = 0; 
+    setupQuestionUI();
+  }
+}
+
+function resetGame() {
+  startGame();
+}
+
+function hideAllUI() {
+  inputField.hide();
+  submitBtn.hide();
+  playSoundBtn.hide();
+  nextBtn.hide();
+  restartBtn.hide();
+}
+</script>
+</body>
+</html>
